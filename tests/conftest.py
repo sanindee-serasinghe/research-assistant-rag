@@ -19,10 +19,12 @@ _SETTINGS_ENV = (
     "GROQ_API_KEY",
     "CHUNK_SIZE",
     "CHUNK_OVERLAP",
+    "CHUNK_STRATEGY",
     "TOP_K",
     "EMBEDDING_MODEL",
     "CHROMA_DIR",
     "MAX_UPLOAD_MB",
+    "MAX_PAGES",
     "LOG_LEVEL",
 )
 
