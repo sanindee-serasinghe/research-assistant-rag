@@ -7,9 +7,25 @@ from pathlib import Path
 import pymupdf
 import pytest
 from streamlit.testing.v1 import AppTest
+from tests.fakes import FakeEmbedder
+
+from research_assistant.vector_store import ChromaVectorStore
 
 APP_PATH = Path(__file__).resolve().parents[1] / "app.py"
 _SECRET = "phase1-gemini-secret-value"
+
+
+@pytest.fixture(autouse=True)
+def _local_index(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """App tests must not download an embedding model or touch data/chroma."""
+
+    def build_runtime(settings: object) -> tuple[FakeEmbedder, ChromaVectorStore]:
+        del settings
+        embedder = FakeEmbedder()
+        store = ChromaVectorStore(tmp_path / "chroma", embedder.model_name)
+        return embedder, store
+
+    monkeypatch.setattr("research_assistant.runtime.build_runtime", build_runtime)
 
 
 def _visible(app: AppTest) -> str:
@@ -164,3 +180,31 @@ def test_duplicate_upload_is_skipped_and_a_non_pdf_is_rejected(
     assert "Skipped second.pdf" in text
     assert "notes.pdf is not a PDF" in text
     assert text.count("1 page, 1 chunk") == 1
+
+
+def test_search_returns_the_closer_page(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("STREAMLIT_BROWSER_GATHER_USAGE_STATS", "false")
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    data = _pdf(
+        [
+            "Alpha finding about photosynthesis in green leaves.",
+            "Omega finding about triangles and right angles.",
+        ]
+    )
+    app = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    app.run()
+    app.sidebar.file_uploader[0].upload("topics.pdf", data, "application/pdf").run()
+    app.text_input[0].set_value("alpha photosynthesis leaves").run()
+
+    assert not app.exception, app.exception
+    text = _visible(app)
+    assert "topics.pdf" in text
+    assert "2 pages, 2 chunks" in text
+    score_lines = [line for line in text.splitlines() if "score" in line]
+    assert score_lines
+    assert "page 1" in score_lines[0]
+    assert "Alpha finding" in text

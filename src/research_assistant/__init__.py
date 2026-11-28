@@ -1,7 +1,8 @@
 """Research assistant library.
 
-Phase 2 extracts PDF text and chunks it. Embeddings, retrieval, generation,
-and evaluation are later phases and are not imported from here.
+Phase 3 embeds chunks and stores them in Chroma. Generation and evaluation
+are later phases and are not imported from here, so importing this package
+does not load a model.
 """
 
 from importlib.metadata import PackageNotFoundError, version
@@ -12,7 +13,7 @@ from research_assistant.models import Chunk, ChunkStrategy, Document, Page
 try:
     __version__ = version("research-assistant-rag")
 except PackageNotFoundError:
-    __version__ = "0.2.0"
+    __version__ = "0.3.0"
 
 __all__ = [
     "Chunk",

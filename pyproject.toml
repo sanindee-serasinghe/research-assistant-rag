@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "research-assistant-rag"
-version = "0.2.0"
+version = "0.3.0"
 description = "A local research assistant that answers questions about your PDFs with citations."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -23,6 +23,8 @@ dependencies = [
   "python-dotenv==1.2.4",
   "pymupdf==2.2",
   "langchain-text-splitters==1.2.0",
+  "sentence-transformers==6.3.0",
+  "chromadb==1.5.9",
 ]
 
 [project.optional-dependencies]
@@ -34,8 +36,9 @@ dev = [
 [project.urls]
 Homepage = "https://github.com/sanindee-serasinghe/research-assistant-rag"
 
-# sentence-transformers, ChromaDB, and the LangChain orchestration packages
-# are still absent. They are installed in the phase that uses them.
+# The LangChain orchestration packages are still absent. They are installed
+# in the phase that calls a model. Install the CPU wheel of PyTorch before
+# this project so sentence-transformers does not pull a CUDA build. See the README.
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -44,6 +47,7 @@ include = ["research_assistant*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --import-mode=importlib"
+markers = ["slow: downloads the embedding model; skipped unless RUN_SLOW_TESTS=1"]
 pythonpath = ["src"]
 
 [tool.ruff]

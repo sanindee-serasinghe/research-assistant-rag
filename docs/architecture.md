@@ -1,8 +1,8 @@
 # Architecture
 
-**Phase 2 of 9 is what the code does today.** The diagrams below show the assistant this repository is heading towards. Boxes marked planned have no implementation. `prompts/` and `evaluation/` are still reserved names.
+**Phase 3 of 9 is what the code does today.** The diagrams below show the assistant this repository is heading towards. Boxes marked planned have no implementation. `prompts/` and `evaluation/` are still reserved names.
 
-Phase 2 reads a PDF from memory, keeps the filename and a 1-based page number, and splits each page into chunks. The chunks stay in the Streamlit session. There is still no embedding, no vector store, and no call to a model. Configuration and logging from phase 1 are unchanged in purpose: logs do not contain API keys or PDF text.
+Phase 3 embeds each chunk with a local sentence-transformers model and stores the vector, the text, and the page metadata in Chroma. Search returns the nearest chunks. A language model still does not write the answer. Logs do not contain API keys or PDF text.
 
 ```mermaid
 flowchart LR
@@ -28,8 +28,8 @@ The assistant is a pipeline with a UI in front and an evaluation harness beside 
 | --- | --- | --- | --- |
 | UI | Upload, questions, answers, citations | `app.py` | Upload and chunk preview. Questions are planned. |
 | Processing | PDF text plus filename and page, then chunking | `document_processor.py` | Built. Chunks do not cross a page. |
-| Embedding | Turn chunks and the question into vectors, locally | phase 3 | Planned |
-| Retrieval | Store vectors with metadata and return the top K chunks | Chroma, phase 3 | Planned |
+| Embedding | Turn chunks and the question into vectors, locally | `embeddings.py` | Built. Same model for both. |
+| Retrieval | Store vectors with metadata and return the top K chunks | Chroma, `vector_store.py` | Built. Cosine distance. |
 | Generation | Build a prompt and call the configured free LLM | phase 4, templates in `prompts/` | Planned |
 | Citations | Attach the stored filename and page to the answer | phase 5 | Planned |
 | Evaluation | Score retrieval and answers offline | `evaluation/`, phase 8 | Planned |
@@ -39,8 +39,8 @@ flowchart TB
   user[Researcher]
   ui["Streamlit UI (upload built, questions planned)"]
   process["PDF processing and chunking (built)"]
-  embed["Local embeddings (planned)"]
-  store["ChromaDB (planned)"]
+  embed["Local embeddings (built)"]
+  store["ChromaDB (built)"]
   generate["LLM generation (planned)"]
   cite["Filename and page citations (planned)"]
   evaluate["Evaluation (planned)"]
@@ -93,7 +93,7 @@ In words:
 4. A question is embedded with the same model. Chroma returns the `TOP_K` nearest chunks.
 5. Those chunks are placed in the prompt as data, not as instructions. The configured LLM writes the answer. The UI cites the filename and page that were stored with the chunk.
 
-Phase 2 stops after step 2. The chunks are shown in the page and then discarded when the browser session ends.
+Phase 3 runs steps 1 to 4. Step 5, the written answer, is still planned. The vectors stay in `CHROMA_DIR`.
 
 ## Why these libraries
 
@@ -121,11 +121,11 @@ Phase 2 pins `pymupdf==2.2`. PyMuPDF is AGPL-3.0. Running the app as a network s
 
 ### sentence-transformers (phase 3)
 
-Embeddings run on the machine, so the PDF text is not sent to an embedding API. The default id is `sentence-transformers/all-MiniLM-L6-v2`: small, CPU-friendly, good enough to learn retrieval. `BAAI/bge-small-en-v1.5` is a stronger small local model and can be selected by changing `EMBEDDING_MODEL`, with no code change. A hosted embedding API (OpenAI or otherwise) is rejected: it costs money, or it sends the corpus off the machine, or both. The trade-off is quality. MiniLM will miss some paraphrases that a larger model would catch. That is a good thing to measure in phase 8, not a reason to hide a paid API in phase 3.
+Phase 3 pins `sentence-transformers==6.3.0`. Embeddings run on the machine, so the PDF text is not sent to an embedding API. The default id is `sentence-transformers/all-MiniLM-L6-v2`: 384 dimensions, small enough for a CPU, good enough to learn retrieval. `BAAI/bge-small-en-v1.5` is a stronger small local model and can be selected by changing `EMBEDDING_MODEL`, which also means a new `CHROMA_DIR` because one collection refuses to mix models. A hosted embedding API is rejected: it costs money, or it sends the corpus off the machine, or both. MiniLM will miss some paraphrases that a larger model would catch. That is a good thing to measure in phase 8.
 
 ### ChromaDB (phase 3)
 
-An embedded vector store. It persists vectors and metadata (filename, page) in `CHROMA_DIR` without a database server. FAISS is fast and makes you build the metadata index yourself. Qdrant and pgvector are better once more than one user is searching. Chroma's trade-off is that it is a local file, not a multi-user service. That matches this project. The directory is gitignored.
+Phase 3 pins `chromadb==1.5.9`. It persists vectors and metadata (filename, page, document id, chunk id) in `CHROMA_DIR` without a database server. The collection uses cosine distance. FAISS is faster and makes you build the metadata index yourself. pgvector is a better fit once the index should live in Postgres for more than one user. Chroma's trade-off is that it is a local file, not a multi-user service. That matches this project. The directory is gitignored. The `ChromaVectorStore` methods are the seam a FAISS store would implement. The UI does not import Chroma.
 
 ### LangChain (phase 4)
 
@@ -219,7 +219,8 @@ Phase 8 will implement the metrics in this repository. A framework that defaults
 ## Decisions recorded for later phases
 
 - The importable package is `research_assistant` under `src/`. A package named `src` would make every import `import src`, which is meaningless, and it fights the convention that `src` is a directory layout rather than a module.
-- sentence-transformers, Chroma, and the LangChain orchestration packages are still uninstalled. Phase 2 pins only PyMuPDF and `langchain-text-splitters`, which are the libraries that phase imports.
+- The LangChain packages that call a chat model are still uninstalled. Phase 3 pins sentence-transformers and Chroma only.
+- One Chroma collection stores one embedding model name and refuses a second. Cosine similarity is only meaningful inside one model's space.
 - Chunks do not cross a page boundary. A sentence that breaks across two pages becomes two chunks. Retrieval loses a little continuity. A citation can name one page without guessing which half of a mixed chunk it refers to. Overlap is repeated inside the page only.
 - Default model ids are the free-tier ids checked on 28 November 2026. They are configuration, so phase 4 can change them without a redesign.
 - Gitleaks in CI does not comment on pull requests. The workflow token can read the repository and the pull request. It cannot push, and it does not need permission to write comments. CodeQL is the job allowed to upload a security alert (`security-events: write`).
