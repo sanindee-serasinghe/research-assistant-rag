@@ -1,9 +1,10 @@
-"""The placeholder page shows the provider and never the key."""
+"""The page shows the provider, and an upload reports pages and chunks."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import pymupdf
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -12,23 +13,28 @@ _SECRET = "phase1-gemini-secret-value"
 
 
 def _visible(app: AppTest) -> str:
+    roots = [app]
+    sidebar = getattr(app, "sidebar", None)
+    if sidebar is not None:
+        roots.append(sidebar)
     chunks: list[str] = []
-    for name in (
-        "title",
-        "header",
-        "subheader",
-        "caption",
-        "markdown",
-        "success",
-        "error",
-        "warning",
-        "info",
-        "text",
-    ):
-        elements = getattr(app, name, ())
-        for element in elements:
-            value = getattr(element, "value", "")
-            chunks.append(str(value))
+    for root in roots:
+        for name in (
+            "title",
+            "header",
+            "subheader",
+            "caption",
+            "markdown",
+            "success",
+            "error",
+            "warning",
+            "info",
+            "text",
+        ):
+            elements = getattr(root, name, ())
+            for element in elements:
+                value = getattr(element, "value", "")
+                chunks.append(str(value))
     return "\n".join(chunks)
 
 
@@ -90,3 +96,71 @@ def test_invalid_configuration_stays_on_the_page_without_the_key(
     assert "Setup is complete." not in text
     assert "GROQ_API_KEY" in text
     assert _SECRET not in text
+
+
+def _pdf(pages: list[str]) -> bytes:
+    pdf = pymupdf.open()
+    try:
+        for text in pages:
+            page = pdf.new_page()
+            if text:
+                page.insert_text((72, 72), text, fontsize=11)
+        return pdf.tobytes()
+    finally:
+        pdf.close()
+
+
+def test_upload_shows_page_and_chunk_counts(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("STREAMLIT_BROWSER_GATHER_USAGE_STATS", "false")
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    data = _pdf(
+        [
+            "Alpha finding on the first page.",
+            "",
+            "Omega finding on the third page.",
+        ]
+    )
+
+    app = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    app.run()
+    app.sidebar.file_uploader[0].upload("study.pdf", data, "application/pdf").run()
+
+    assert not app.exception, app.exception
+    text = _visible(app)
+    assert "study.pdf" in text
+    assert "3 pages, 2 chunks" in text
+    assert "No extractable text on page 2." in text
+    assert "Alpha finding" in text
+    assert "Omega finding" in text
+
+
+def test_duplicate_upload_is_skipped_and_a_non_pdf_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("STREAMLIT_BROWSER_GATHER_USAGE_STATS", "false")
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    data = _pdf(["Only one copy of this text."])
+
+    app = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    app.run()
+    app.sidebar.file_uploader[0].set_value(
+        [
+            ("first.pdf", data, "application/pdf"),
+            ("second.pdf", data, "application/pdf"),
+            ("notes.pdf", b"not a pdf", "application/pdf"),
+        ]
+    ).run()
+
+    assert not app.exception, app.exception
+    text = _visible(app)
+    assert "first.pdf" in text
+    assert "1 page, 1 chunk" in text
+    assert "Skipped second.pdf" in text
+    assert "notes.pdf is not a PDF" in text
+    assert text.count("1 page, 1 chunk") == 1
