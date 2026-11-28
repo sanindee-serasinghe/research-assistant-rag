@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "research-assistant-rag"
-version = "0.1.0"
+version = "0.2.0"
 description = "A local research assistant that answers questions about your PDFs with citations."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -21,6 +21,8 @@ dependencies = [
   "pydantic==2.14.4",
   "pydantic-settings==2.16.3",
   "python-dotenv==1.2.4",
+  "pymupdf==2.2",
+  "langchain-text-splitters==1.2.0",
 ]
 
 [project.optional-dependencies]
@@ -32,8 +34,8 @@ dev = [
 [project.urls]
 Homepage = "https://github.com/sanindee-serasinghe/research-assistant-rag"
 
-# PyMuPDF, sentence-transformers, ChromaDB, and LangChain are intentionally
-# absent. They are installed in the phase that uses them. See docs/architecture.md.
+# sentence-transformers, ChromaDB, and the LangChain orchestration packages
+# are still absent. They are installed in the phase that uses them.
 
 [tool.setuptools.packages.find]
 where = ["src"]
