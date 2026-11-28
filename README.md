@@ -2,7 +2,7 @@
 
 A small research assistant for reading your own PDFs. You upload papers, ask questions, and get an answer that names the file and the page it used. The project is built for learning retrieval-augmented generation (RAG) without a paid API.
 
-**Status: phase 1 of 9.** This repository currently sets up the project, checks configuration, and shows which free LLM provider is selected. Uploading a PDF, searching it, and generating an answer are planned. They are not built yet.
+**Status: phase 2 of 9.** The app checks configuration, accepts PDFs, and shows how each file was split into chunks. Searching those chunks and generating an answer are planned. They are not built yet.
 
 ## Problem
 
@@ -10,16 +10,16 @@ Papers pile up as PDFs. Finding the paragraph that states a method, a number, or
 
 ## Planned features
 
-Done in this phase:
+Done:
 
-- [x] Project layout, typed configuration, logging, and a placeholder page
-- [x] A choice of free LLM providers: Gemini, Groq, or local Ollama
-- [x] Tests and CI that run with no API key and no network
+- [x] Project layout, typed configuration, logging, and a provider page (phase 1)
+- [x] A choice of free LLM providers: Gemini, Groq, or local Ollama (phase 1)
+- [x] Tests and CI that run with no API key and no network (phase 1)
+- [x] Extract text from uploaded PDFs, keeping the filename, page number, and a content hash (phase 2)
+- [x] Split that text into overlapping chunks, without crossing a page boundary (phase 2)
 
 Planned, not built:
 
-- [ ] Extract text from uploaded PDFs, keeping the filename and page number (phase 2)
-- [ ] Split that text into overlapping chunks (phase 2)
 - [ ] Embed the chunks locally and store them in Chroma (phase 3)
 - [ ] Answer a question from the retrieved chunks (phase 4)
 - [ ] Cite the real filename and page (phase 5)
@@ -37,22 +37,23 @@ Installed and used now:
 | Piece | Role |
 | --- | --- |
 | Python 3.11+ | Language. CI runs 3.11 and 3.12. |
-| Streamlit 1.67.0 | Placeholder page. The full UI is phase 6. |
-| Pydantic 2.14.4 and pydantic-settings 2.16.3 | Typed settings and validation. |
+| Streamlit 1.67.0 | Upload sidebar and chunk preview. Questions wait for a later phase. |
+| Pydantic 2.14.4 and pydantic-settings 2.16.3 | Typed settings, documents, pages, and chunks. |
 | python-dotenv 1.2.4 | Reads a local `.env` file. |
+| PyMuPDF 2.2 | PDF text with page numbers. AGPL-3.0. See the architecture notes. |
+| langchain-text-splitters 1.2.0 | Recursive splitter. The fixed-size splitter is our own. |
 | pytest 9.2.0 and Ruff 0.17.6 | Tests and lint. Development extra only. |
 
-Planned for later phases, and **not installed yet** (so this phase stays small and the versions can be pinned when they are actually used together):
+Planned for later phases, and **not installed yet**:
 
 | Piece | Role | Phase |
 | --- | --- | --- |
-| PyMuPDF | PDF text with page numbers | 2 |
 | sentence-transformers | Local embeddings | 3 |
 | ChromaDB | Local vector store | 3 |
-| LangChain | Wiring retrieval to the LLM | 4 |
-| Gemini, Groq, or Ollama | The configurable free LLM | 4 |
+| LangChain orchestration | Wiring retrieval to the LLM | 4 |
+| Gemini, Groq, or Ollama clients | The configurable free LLM | 4 |
 
-Why these, and what was considered instead, is in [docs/architecture.md](docs/architecture.md). A walkthrough of this phase is in [docs/learning/phase-01.md](docs/learning/phase-01.md).
+Why these, and what was considered instead, is in [docs/architecture.md](docs/architecture.md). Walkthroughs: [phase 1](docs/learning/phase-01.md), [phase 2](docs/learning/phase-02.md).
 
 ## Setup
 
@@ -84,7 +85,7 @@ cp .env.example .env
 
 ### Choose a free provider
 
-Pick one. The placeholder page will name the provider and the model. It will not show the key.
+Pick one. The page will name the provider and the model. It will not show the key. You can upload PDFs without calling the model.
 
 **Gemini (default).** Free tier, key required.
 
@@ -104,7 +105,7 @@ Pick one. The placeholder page will name the provider and the model. It will not
 2. In `.env`, set `LLM_PROVIDER=ollama`. Leave the API keys empty.
 3. The default address is `http://127.0.0.1:11434`. If you point `OLLAMA_BASE_URL` at another machine, the prompt goes there.
 
-Phase 1 does not call the model. A key is validated only so that later phases start from a configuration that can work. If you skip `.env`, the page still starts and tells you that Gemini needs a key.
+The app does not call the model. A key is validated only so that later phases start from a configuration that can work. If you skip `.env`, the page still starts and tells you that Gemini needs a key. Set `LLM_PROVIDER=ollama` if you want to upload PDFs with no key at all.
 
 ### Run
 
@@ -114,7 +115,7 @@ From the repository root, with the virtual environment active:
 streamlit run app.py
 ```
 
-Streamlit prints a local URL, usually <http://localhost:8501>. The page should say **Setup is complete** and name the provider. If configuration is invalid, it lists the problems and does not print the key.
+Streamlit prints a local URL, usually <http://localhost:8501>. The page should say **Setup is complete** and name the provider. Upload one or more PDFs in the sidebar. Each file shows its page count and chunk count. A blank or scanned page is a warning, not a crash. The same file bytes are skipped the second time. If configuration is invalid, the page lists the problems and does not print the key. Refreshing the browser drops the uploads. They are not written to disk.
 
 ```bash
 pytest
@@ -127,27 +128,28 @@ ruff format --check .
 ## Layout
 
 ```text
-app.py                         placeholder Streamlit page
-src/research_assistant/        importable package (config and logging)
+app.py                         Streamlit page: provider, upload, chunk preview
+src/research_assistant/        config, logging, PDF extraction, chunking
 prompts/                       empty until phase 4
 evaluation/                    empty until phase 8
-tests/                         unit tests
+tests/                         unit tests, including PDFs built in memory
 docs/architecture.md           target design, libraries, threat model, roadmap
-docs/learning/phase-01.md      walkthrough of this phase
+docs/learning/phase-01.md      walkthrough of setup
+docs/learning/phase-02.md      walkthrough of extraction and chunking
 ```
 
 The package is `research_assistant` inside `src/`, not a package named `src`. The import then reads `from research_assistant.config import Settings`, and tests import the package rather than whatever file happens to sit on the path. The reason is written up in the phase 1 notes.
 
 ## Security
 
-See [SECURITY.md](SECURITY.md) for how to report a problem, and the threat-model section of [docs/architecture.md](docs/architecture.md) for prompt injection, data sent to LLM APIs, malicious PDFs, and key exposure. Phase 1's concrete controls are: keys stay in `.env`, `.gitignore` excludes that file and local data, settings use `SecretStr`, the page and the logs do not print the key, and CI runs Ruff, pytest, CodeQL, and gitleaks.
+See [SECURITY.md](SECURITY.md) for how to report a problem, and the threat-model section of [docs/architecture.md](docs/architecture.md) for prompt injection, data sent to LLM APIs, malicious PDFs, and key exposure. Keys stay in `.env`. Uploads are checked for size, the `%PDF` header, encryption, and page count before their text is kept. The page and the logs do not print the key or the raw file. CI runs Ruff, pytest, CodeQL, and gitleaks.
 
 ## Roadmap
 
 | Phase | What it adds | State |
 | --- | --- | --- |
-| 1 | Setup, configuration, CI, docs | This repository |
-| 2 | PDF processing and chunking | Planned |
+| 1 | Setup, configuration, CI, docs | On main |
+| 2 | PDF processing and chunking | This repository |
 | 3 | Embeddings and Chroma | Planned |
 | 4 | RAG and the configurable LLM | Planned |
 | 5 | Filename and page citations | Planned |
