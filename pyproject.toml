@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "research-assistant-rag"
+version = "0.1.0"
+description = "A local research assistant that answers questions about your PDFs with citations."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Sanindee Serasinghe" }]
+keywords = ["rag", "streamlit", "research"]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+]
+dependencies = [
+  "streamlit==1.67.0",
+  "pydantic==2.14.4",
+  "pydantic-settings==2.16.3",
+  "python-dotenv==1.2.4",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==9.2.0",
+  "ruff==0.17.6",
+]
+
+[project.urls]
+Homepage = "https://github.com/sanindee-serasinghe/research-assistant-rag"
+
+# PyMuPDF, sentence-transformers, ChromaDB, and LangChain are intentionally
+# absent. They are installed in the phase that uses them. See docs/architecture.md.
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["research_assistant*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --import-mode=importlib"
+pythonpath = ["src"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["research_assistant"]

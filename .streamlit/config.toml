@@ -1,0 +1,3 @@
+# Privacy default for local runs. Usage stats would phone home.
+[browser]
+gatherUsageStats = false
