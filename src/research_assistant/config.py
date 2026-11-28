@@ -1,6 +1,6 @@
 """Environment configuration for the research assistant.
 
-Phase 1 loads and checks settings. It does not call a model or read a PDF.
+Settings cover the free LLM providers and the PDF limits used by extraction.
 ``.env`` files are read by pydantic-settings through python-dotenv. Environment
 variables win over the file. A missing ``.env`` is not an error by itself.
 """
@@ -21,6 +21,7 @@ from pydantic import (
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from research_assistant.logging_config import LOG_LEVELS
+from research_assistant.models import ChunkStrategy
 
 
 class LLMProvider(StrEnum):
@@ -43,10 +44,12 @@ _ENV_NAMES = {
     "groq_api_key": "GROQ_API_KEY",
     "chunk_size": "CHUNK_SIZE",
     "chunk_overlap": "CHUNK_OVERLAP",
+    "chunk_strategy": "CHUNK_STRATEGY",
     "top_k": "TOP_K",
     "embedding_model": "EMBEDDING_MODEL",
     "chroma_dir": "CHROMA_DIR",
     "max_upload_mb": "MAX_UPLOAD_MB",
+    "max_pages": "MAX_PAGES",
     "log_level": "LOG_LEVEL",
 }
 
@@ -107,11 +110,29 @@ class Settings(BaseSettings):
     groq_api_key: SecretStr | None = Field(default=None, repr=False)
     chunk_size: int = 800
     chunk_overlap: int = 120
+    chunk_strategy: ChunkStrategy = ChunkStrategy.RECURSIVE
     top_k: int = 4
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     chroma_dir: str = "data/chroma"
     max_upload_mb: int = 20
+    max_pages: int = 200
     log_level: str = "INFO"
+
+    @field_validator("chunk_strategy", mode="before")
+    @classmethod
+    def normalise_strategy(cls, value: object) -> object:
+        if isinstance(value, ChunkStrategy):
+            return value
+        if not isinstance(value, str):
+            raise ValueError("CHUNK_STRATEGY must be recursive or fixed.")
+        cleaned = value.strip().lower()
+        allowed = {item.value for item in ChunkStrategy}
+        if cleaned not in allowed:
+            raise ValueError(
+                f"CHUNK_STRATEGY must be recursive or fixed (got {value!r}). "
+                "recursive keeps paragraph and sentence breaks. fixed is a character window."
+            )
+        return cleaned
 
     @field_validator("llm_provider", mode="before")
     @classmethod
@@ -190,6 +211,15 @@ class Settings(BaseSettings):
             raise ValueError("MAX_UPLOAD_MB must be greater than 0.")
         return value
 
+    @field_validator("max_pages")
+    @classmethod
+    def check_max_pages(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError(
+                "MAX_PAGES must be greater than 0. It caps how many pages extraction will read."
+            )
+        return value
+
     @field_validator("log_level")
     @classmethod
     def check_log_level(cls, value: str) -> str:
@@ -253,6 +283,8 @@ class Settings(BaseSettings):
             "embedding_model": self.embedding_model,
             "chunk_size": str(self.chunk_size),
             "chunk_overlap": str(self.chunk_overlap),
+            "chunk_strategy": self.chunk_strategy.value,
+            "max_pages": str(self.max_pages),
             "top_k": str(self.top_k),
             "chroma_dir": self.chroma_dir,
             "max_upload_mb": str(self.max_upload_mb),

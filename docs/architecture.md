@@ -1,8 +1,8 @@
 # Architecture
 
-**Phase 1 of 9 is what the code does today.** The diagrams below show the assistant this repository is heading towards. Boxes marked planned have no implementation. Empty directories (`prompts/`, `evaluation/`) are reserved names, not finished modules.
+**Phase 2 of 9 is what the code does today.** The diagrams below show the assistant this repository is heading towards. Boxes marked planned have no implementation. `prompts/` and `evaluation/` are still reserved names.
 
-Phase 1 reads configuration, checks it, writes logs that do not contain API keys, and serves a Streamlit page that reports which free LLM provider is selected.
+Phase 2 reads a PDF from memory, keeps the filename and a 1-based page number, and splits each page into chunks. The chunks stay in the Streamlit session. There is still no embedding, no vector store, and no call to a model. Configuration and logging from phase 1 are unchanged in purpose: logs do not contain API keys or PDF text.
 
 ```mermaid
 flowchart LR
@@ -26,8 +26,8 @@ The assistant is a pipeline with a UI in front and an evaluation harness beside 
 
 | Layer | Responsibility | Where it will live | State |
 | --- | --- | --- | --- |
-| UI | Upload, questions, answers, citations | `app.py` and, later, Streamlit pages | Shell only |
-| Processing | PDF text plus filename and page, then chunking | `src/research_assistant/` in phase 2 | Planned |
+| UI | Upload, questions, answers, citations | `app.py` | Upload and chunk preview. Questions are planned. |
+| Processing | PDF text plus filename and page, then chunking | `document_processor.py` | Built. Chunks do not cross a page. |
 | Embedding | Turn chunks and the question into vectors, locally | phase 3 | Planned |
 | Retrieval | Store vectors with metadata and return the top K chunks | Chroma, phase 3 | Planned |
 | Generation | Build a prompt and call the configured free LLM | phase 4, templates in `prompts/` | Planned |
@@ -37,8 +37,8 @@ The assistant is a pipeline with a UI in front and an evaluation harness beside 
 ```mermaid
 flowchart TB
   user[Researcher]
-  ui["Streamlit UI (shell built, full UI planned)"]
-  process["PDF processing and chunking (planned)"]
+  ui["Streamlit UI (upload built, questions planned)"]
+  process["PDF processing and chunking (built)"]
   embed["Local embeddings (planned)"]
   store["ChromaDB (planned)"]
   generate["LLM generation (planned)"]
@@ -61,7 +61,7 @@ Generation is not allowed to invent the citation. The filename and page are meta
 
 ## RAG data flow
 
-Planned flow, not implemented:
+Steps 1 and 2 run in memory in phase 2. The PDF is not written to disk. Steps 3 to 5 are still planned:
 
 ```mermaid
 sequenceDiagram
@@ -87,13 +87,13 @@ sequenceDiagram
 
 In words:
 
-1. The PDF stays on disk under a size limit (`MAX_UPLOAD_MB`). Extraction keeps the source filename and the page each span of text came from.
-2. Chunking cuts that text into windows of `CHUNK_SIZE` characters, repeating `CHUNK_OVERLAP` characters so a sentence on a boundary is not dropped. Overlap has to be smaller than the chunk, or every window is the same window.
+1. The upload is held in memory under `MAX_UPLOAD_MB` and `MAX_PAGES`. Extraction keeps the source filename and the page each span of text came from. The document id is the SHA-256 of the raw bytes.
+2. Chunking cuts each page into windows of `CHUNK_SIZE` characters, repeating `CHUNK_OVERLAP` characters inside that page. A chunk does not cross into the next page, so the page number on the chunk is the page the text came from. Overlap has to be smaller than the chunk, or the window does not move forward.
 3. Each chunk is embedded with a local sentence-transformers model (`EMBEDDING_MODEL`). The vector and the metadata go to Chroma in `CHROMA_DIR`. No embedding API is called.
 4. A question is embedded with the same model. Chroma returns the `TOP_K` nearest chunks.
 5. Those chunks are placed in the prompt as data, not as instructions. The configured LLM writes the answer. The UI cites the filename and page that were stored with the chunk.
 
-Phase 1 only stores the numbers and names that steps 2 to 5 will read. It does not run the steps.
+Phase 2 stops after step 2. The chunks are shown in the page and then discarded when the browser session ends.
 
 ## Why these libraries
 
@@ -101,7 +101,7 @@ Versions below are pinned only for libraries this phase installs. Later librarie
 
 ### Streamlit
 
-The UI is a Python script the author can run locally and demo without a separate frontend. Gradio is the closest alternative and would also be fine for a demo. FastAPI plus a React app is a better shape for a multi-user product and a worse shape for a one-person learning project. Streamlit's trade-off is that the interface stays simple and reruns the script from top to bottom. That is acceptable here. The full upload and chat UI waits until phase 6 so it is built on top of a pipeline that already returns citations.
+The UI is a Python script the author can run locally and demo without a separate frontend. Gradio is the closest alternative and would also be fine for a demo. FastAPI plus a React app is a better shape for a multi-user product and a worse shape for a one-person learning project. Streamlit's trade-off is that the interface stays simple and reruns the script from top to bottom. That is acceptable here. Phase 2 adds an upload sidebar and a chunk preview. Asking a question still waits until the retrieval pipeline exists.
 
 ### Pydantic and pydantic-settings
 
@@ -117,7 +117,7 @@ pydantic-settings uses it to parse `.env`. It is declared directly so a transiti
 
 Page-level text from a PDF, in-process, with no paid API. pypdf is BSD-licensed and easier to ship, and it is weaker on layout. pdfminer.six is thorough and slow. Unstructured is a larger dependency with its own service options, which this project does not want.
 
-Trade-off to decide before phase 2 adds the dependency: PyMuPDF is AGPL-3.0. Running the app as a network service can trigger AGPL duties to offer source to users. For a local portfolio project that is often acceptable. If the goal is a permissive licence all the way down, phase 2 should use pypdf instead, before the import spreads. This phase does not install either library.
+Phase 2 pins `pymupdf==2.2`. PyMuPDF is AGPL-3.0. Running the app as a network service can trigger AGPL duties to offer source to users. For a local portfolio project that is acceptable. Replacing it later means rewriting the extraction function, because the import is confined to `document_processor.py`.
 
 ### sentence-transformers (phase 3)
 
@@ -129,7 +129,9 @@ An embedded vector store. It persists vectors and metadata (filename, page) in `
 
 ### LangChain (phase 4)
 
-It is the usual way to show a retrieve-then-generate chain, and the docs are what a lot of RAG jobs assume you have read. LlamaIndex is the other common choice and is equally plausible. Calling the Gemini, Groq, and Ollama SDKs directly is less to debug and more code to write for three providers. The plan is a thin chain: retrieval, a prompt template from `prompts/`, one chat call. If the framework starts hiding the steps, the steps move back into our code. LangChain's trade-off is churn. Pin the version in the phase that installs it, and do not wrap it in extra helpers "for later".
+It is the usual way to show a retrieve-then-generate chain, and the docs are what a lot of RAG jobs assume you have read. LlamaIndex is the other common choice and is equally plausible. Calling the Gemini, Groq, and Ollama SDKs directly is less to debug and more code to write for three providers. The plan is a thin chain: retrieval, a prompt template from `prompts/`, one chat call. If the framework starts hiding the steps, the steps move back into our code. LangChain's trade-off is churn.
+
+Phase 2 does not install that chain. It pins `langchain-text-splitters==1.2.0` only, for `RecursiveCharacterTextSplitter`. The fixed-size baseline is our own function, so the simple algorithm stays visible. The orchestration packages wait until phase 4.
 
 ### The LLM
 
@@ -155,7 +157,9 @@ Paid APIs were rejected as a project rule, not because they are bad models. A po
 | `GEMINI_MODEL`, `GROQ_MODEL`, `OLLAMA_MODEL` | see the table above | Phase 4 |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Phase 4 |
 | `GEMINI_API_KEY`, `GROQ_API_KEY` | empty | Phase 4. Required only for that provider. |
-| `CHUNK_SIZE`, `CHUNK_OVERLAP` | 800, 120 | Phase 2. Overlap must be smaller than size. |
+| `CHUNK_SIZE`, `CHUNK_OVERLAP` | 800, 120 | Phase 2. Overlap must be smaller than size. Applied inside one page. |
+| `CHUNK_STRATEGY` | `recursive` | Phase 2. `recursive` or `fixed`. |
+| `MAX_PAGES` | 200 | Phase 2. Extraction stops with an error above this. |
 | `TOP_K` | 4 | Phase 3 retrieval. Must be greater than 0. |
 | `EMBEDDING_MODEL` | MiniLM id above | Phase 3 |
 | `CHROMA_DIR` | `data/chroma` | Phase 3 |
@@ -184,7 +188,7 @@ What later phases will do: the UI will keep showing which provider is active, in
 
 A PDF can be huge, malformed, or built to waste CPU in the parser (many pages, enormous single objects, nested structures). Parser bugs in any PDF library are a real class of vulnerabilities.
 
-What later phases will do: enforce `MAX_UPLOAD_MB` before parsing, accept only a PDF content type and a `%PDF` header, and cap the number of pages we will extract. Parse errors are shown to the user as parse errors. They are not passed to the model. The parser dependency, once added, is updated through Dependabot rather than left at whatever version phase 2 first pinned. Phase 1 does not parse uploads, so there is nothing to attack yet. `data/` and `uploads/` are gitignored so a local corpus is not committed by accident.
+What phase 2 does: `MAX_UPLOAD_MB` is enforced on the byte length before PyMuPDF opens the stream. The file must start with `%PDF`. `MAX_PAGES` refuses a document with too many pages before the text is copied out. Encrypted files are rejected rather than prompted for a password. Parse errors are shown as a short message and are not stored as document text. Uploads are kept in the Streamlit session, not written under `uploads/`. The parser pin is `pymupdf==2.2`, and Dependabot can open an update when that pin moves. A parser bug is still a real risk. The cap on size and pages is what limits how much of a malicious file we will feed it.
 
 ### Key exposure
 
@@ -215,6 +219,7 @@ Phase 8 will implement the metrics in this repository. A framework that defaults
 ## Decisions recorded for later phases
 
 - The importable package is `research_assistant` under `src/`. A package named `src` would make every import `import src`, which is meaningless, and it fights the convention that `src` is a directory layout rather than a module.
-- Later-phase libraries are documented here and left uninstalled. Pinning them before they are imported produces a lockfile nobody has run.
+- sentence-transformers, Chroma, and the LangChain orchestration packages are still uninstalled. Phase 2 pins only PyMuPDF and `langchain-text-splitters`, which are the libraries that phase imports.
+- Chunks do not cross a page boundary. A sentence that breaks across two pages becomes two chunks. Retrieval loses a little continuity. A citation can name one page without guessing which half of a mixed chunk it refers to. Overlap is repeated inside the page only.
 - Default model ids are the free-tier ids checked on 28 November 2026. They are configuration, so phase 4 can change them without a redesign.
 - Gitleaks in CI does not comment on pull requests. The workflow token can read the repository and the pull request. It cannot push, and it does not need permission to write comments. CodeQL is the job allowed to upload a security alert (`security-events: write`).

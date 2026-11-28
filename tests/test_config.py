@@ -214,6 +214,20 @@ def test_non_numeric_top_k_names_the_env_var() -> None:
     assert "TOP_K" in messages(caught.value)
 
 
+def test_chunk_strategy_accepts_only_the_two_splitters() -> None:
+    assert make_settings().chunk_strategy.value == "recursive"
+    assert make_settings(chunk_strategy=" Fixed ").chunk_strategy.value == "fixed"
+    with pytest.raises(ValidationError) as caught:
+        make_settings(chunk_strategy="semantic")
+    assert "CHUNK_STRATEGY" in messages(caught.value)
+
+
+def test_max_pages_must_be_positive() -> None:
+    with pytest.raises(ValidationError) as caught:
+        make_settings(max_pages=0)
+    assert "MAX_PAGES must be greater than 0" in messages(caught.value)
+
+
 def test_defaults_satisfy_the_chunk_rule() -> None:
     settings = make_settings()
     assert settings.chunk_overlap < settings.chunk_size
