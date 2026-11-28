@@ -1,0 +1,34 @@
+# Secrets and local configuration. .env.example is the only env file that belongs in git.
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Local data created by later phases.
+data/
+uploads/
+chroma/
+.chroma/
+*.sqlite3
+
+# Python environments and build output.
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Tool noise.
+.idea/
+.vscode/
+.DS_Store
+*.log
+results.sarif
