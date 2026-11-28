@@ -74,3 +74,38 @@ class Chunk(BaseModel):
     chunk_index: int = Field(ge=0)
     text: str = Field(min_length=1)
     strategy: ChunkStrategy
+
+
+class IndexedDocument(BaseModel):
+    """A document already stored in the vector index."""
+
+    model_config = ConfigDict(frozen=True)
+
+    doc_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    filename: str = Field(min_length=1)
+    chunk_count: int = Field(ge=0)
+    page_count: int | None = Field(default=None, ge=0)
+
+
+class StoredChunk(BaseModel):
+    """A chunk read back from the index, without a similarity score."""
+
+    model_config = ConfigDict(frozen=True)
+
+    chunk_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    doc_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    filename: str = Field(min_length=1)
+    page_number: int = Field(ge=1)
+    chunk_index: int = Field(ge=0)
+    text: str = Field(min_length=1)
+
+
+class SearchHit(StoredChunk):
+    """A stored chunk plus how close it was to the query.
+
+    ``distance`` is Chroma's cosine distance (0 means the same direction).
+    ``score`` is cosine similarity, ``1 - distance``. Higher is closer.
+    """
+
+    score: float
+    distance: float
